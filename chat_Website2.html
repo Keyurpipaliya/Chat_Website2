@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hello Chat | Real-Time Chat</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+        }
+    </style>
+</head>
+
+<body class="bg-slate-900 text-slate-100 antialiased h-screen w-screen overflow-hidden">
+
+    <div id="app-root" class="h-full w-full flex items-center justify-center relative">
+    </div>
+
+    <div id="call-modal"
+        class="hidden fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex flex-col items-center justify-center p-4">
+        <div
+            class="relative bg-slate-800 border border-slate-700 rounded-3xl overflow-hidden max-w-2xl w-full aspect-video shadow-2xl flex flex-col justify-between p-6">
+
+            <div class="absolute inset-0 grid grid-cols-2 gap-2 p-2 bg-slate-950">
+                <div
+                    class="relative bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800">
+                    <div id="remote-video-placeholder" class="text-center">
+                        <div
+                            class="h-16 w-16 bg-indigo-600/20 text-indigo-400 rounded-full flex items-center justify-center mx-auto mb-2 animate-pulse">
+                            <i data-lucide="user" class="h-8 w-8"></i>
+                        </div>
+                        <p id="call-user-name" class="font-semibold text-sm">Connecting peer...</p>
+                    </div>
+                    <div id="mock-remote-video"
+                        class="hidden absolute inset-0 bg-[url('https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80')] bg-cover bg-center">
+                    </div>
+                </div>
+
+                <div
+                    class="relative bg-slate-900 rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800">
+                    <div id="local-video-placeholder" class="text-center">
+                        <i data-lucide="video" class="h-6 w-6 text-slate-500 mx-auto mb-1 animate-bounce"></i>
+                        <p class="text-xs text-slate-400">Your Camera</p>
+                    </div>
+                    <div id="mock-local-video"
+                        class="hidden absolute inset-0 bg-[url('https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=600&q=80')] bg-cover bg-center mirror">
+                    </div>
+                </div>
+            </div>
+
+            <div
+                class="z-10 flex justify-between items-center w-full bg-gradient-to-b from-slate-950/80 to-transparent p-4 absolute top-0 left-0">
+                <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-rose-500 animate-ping"></span>
+                    <span id="call-status-type"
+                        class="text-xs uppercase font-bold tracking-widest text-slate-300">Secure Encrypted Call</span>
+                </div>
+                <div class="text-sm font-mono text-slate-400 bg-slate-900/60 px-2.5 py-1 rounded-md" id="call-timer">
+                    00:00</div>
+            </div>
+
+            <div class="z-10 w-full flex justify-center gap-4 absolute bottom-6 left-0">
+                <button onclick="toggleMute()" id="mute-btn"
+                    class="h-12 w-12 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white flex items-center justify-center transition border border-slate-600">
+                    <i data-lucide="mic" class="h-5 w-5"></i>
+                </button>
+                <button onclick="toggleVideoTrack()" id="video-btn"
+                    class="h-12 w-12 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white flex items-center justify-center transition border border-slate-600">
+                    <i data-lucide="video" class="h-5 w-5"></i>
+                </button>
+                <button onclick="endActiveCall()"
+                    class="h-12 w-12 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition shadow-lg shadow-rose-600/20">
+                    <i data-lucide="phone-off" class="h-5 w-5"></i>
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        
+        let usersDB = JSON.parse(localStorage.getItem('nexus_users_db')) || [
+            { email: 'demo@nexus.com', password: 'password123', name: 'Alex Rivers' }
+        ];
+
+        let currentUser = JSON.parse(localStorage.getItem('nexus_current_session')) || null;
+
+        let channels = [
+            { id: 'global', name: 'Global Headquarters', type: 'public' },
+            { id: 'dev-core', name: 'Engine Engineering', type: 'private' }
+        ];
+
+        let activeChannel = 'global';
+
+        let messages = JSON.parse(localStorage.getItem('nexus_chat_history')) || [
+            { id: 1, channel: 'global', sender: 'Sarah Connor', text: 'Secured network links are green. Welcome to the workspace ecosystem.', time: '10:42 AM', isSystem: false },
+            { id: 2, channel: 'global', sender: 'System Node', text: 'Real-time WebSocket handshake authorized successfully.', time: '10:43 AM', isSystem: true }
+        ];
+
+        
+        let usersStatusList = [
+            { name: 'Sarah Connor', status: 'online', bio: 'Coding in dark mode', avatar: 'S' },
+            { name: 'Marcus Wright', status: 'idle', bio: 'Away from keyboard', avatar: 'M' },
+            { name: 'Dr. Silberman', status: 'offline', bio: 'In meetings indefinitely', avatar: 'D' }
+        ];
+
+        // Call State Variables
+        let callInterval = null;
+        let callSeconds = 0;
+        let isMuted = false;
+        let isVideoOff = false;
+
+        // LIFE CYCLE LOOPS
+        window.addEventListener('DOMContentLoaded', () => {
+            initViewRouter();
+            setupLiveMockTelemetry();
+        });
+
+        function initViewRouter() {
+            const root = document.getElementById('app-root');
+            if (currentUser) {
+                root.innerHTML = renderChatDashboard();
+                selectChannel(activeChannel);
+            } else {
+                root.innerHTML = renderAuthScreen(true); // true = Show Login by default
+            }
+            lucide.createIcons();
+        }
+
+        // SCREEN LAYOUT ELEMENT GENERATORS
+        function renderAuthScreen(isLoginMode) {
+            return `
+                <div class="w-full max-w-md p-8 bg-slate-800 border border-slate-700 rounded-3xl shadow-2xl mx-4 animate-in fade-in zoom-in-95 duration-200">
+                    <div class="text-center mb-8">
+                        <div class="inline-flex p-3 bg-indigo-600/10 text-indigo-400 rounded-2xl mb-3 border border-indigo-500/20">
+                            <i data-lucide="activity" class="h-8 w-8"></i>
+                        </div>
+                        <h2 class="text-3xl font-extrabold tracking-tight">${isLoginMode ? 'Sign In to Nexus' : 'Create Secure ID'}</h2>
+                        <p class="text-slate-400 text-sm mt-2">${isLoginMode ? 'Access real-time workspace stream payloads' : 'Deploy encrypted communication profile credentials'}</p>
+                    </div>
+
+                    <form onsubmit="handleAuthSubmit(event, ${isLoginMode})" class="space-y-4">
+                        ${!isLoginMode ? `         
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Full Operator Name</label>
+                            <input type="text" id="auth-name" required placeholder="John Doe" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition text-white placeholder-slate-600">
+                        </div>
+                        ` : ''}
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Network Route Email</label>
+                            <input type="email" id="auth-email" required placeholder="operator@nexus.com" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition text-white placeholder-slate-600">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Secret Access Cipher (Password)</label>
+                            <input type="password" id="auth-password" required placeholder="••••••••" class="w-full px-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/50 transition text-white placeholder-slate-600">
+                        </div>
+
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 transition text-white font-medium py-3 rounded-xl shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 mt-2">
+                            <i data-lucide="${isLoginMode ? 'log-in' : 'user-plus'}" class="h-4 w-4"></i>
+                            ${isLoginMode ? 'Initialize Secure Session' : 'Generate Operator Instance'}
+                        </button>
+                    </form>
+
+                    <div class="mt-6 pt-6 border-t border-slate-700 text-center text-sm">
+                        <button onclick="toggleAuthMode(${!isLoginMode})" class="text-indigo-400 hover:text-indigo-300 font-medium transition">
+                            ${isLoginMode ? "Need a dynamic profile matrix? Register here" : "Already verified within DB? Log in instead"}
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderChatDashboard() {
+            return `
+                <div class="h-full w-full flex overflow-hidden bg-slate-950">
+                    
+                    <aside class="w-80 border-r border-slate-800 bg-slate-900 flex flex-col justify-between hidden md:flex">
+                        <div>
+                            <div class="p-4 border-b border-slate-800 flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="message-square" class="h-5 w-5 text-indigo-400"></i>
+                                    <span class="font-bold text-lg tracking-tight">NexusChat</span>
+                                </div>
+                                <span class="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">v3.1</span>
+                            </div>
+
+                            <div class="p-4">
+                                <h3 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">Communication Sectors</h3>
+                                <div class="space-y-1" id="channels-list">
+                                    ${channels.map(c => `
+                                        <button onclick="selectChannel('${c.id}')" id="chan-${c.id}" class="w-full text-left px-3 py-2 rounded-xl flex items-center justify-between text-sm transition">
+                                            <span class="flex items-center gap-2 text-slate-300 font-medium"># ${c.name}</span>
+                                            <i data-lucide="lock" class="h-3 w-3 text-slate-600 ${c.type === 'public' ? 'hidden' : ''}"></i>
+                                        </button>
+                                    `).join('')}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="p-4 border-t border-slate-800 flex-1 overflow-y-auto">
+                            <h3 class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">User Node Telemetry</h3>
+                            <div class="space-y-3" id="status-roster-zone">
+                                </div>
+                        </div>
+
+                        <div class="p-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between">
+                            <div class="flex items-center gap-3">
+                                <div class="h-9 w-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white font-bold text-sm">
+                                    ${currentUser.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div class="truncate max-w-[140px]">
+                                    <p class="text-sm font-semibold truncate text-slate-200">${currentUser.name}</p>
+                                    <p class="text-[11px] text-emerald-400 font-medium flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Active Node</p>
+                                </div>
+                            </div>
+                            <button onclick="handleLogout()" class="p-2 text-slate-500 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition">
+                                <i data-lucide="log-out" class="h-4 w-4"></i>
+                            </button>
+                        </div>
+                    </aside>
+
+                    <section class="flex-1 flex flex-col bg-slate-950 relative">
+                        <header class="h-16 border-b border-slate-800 bg-slate-900/50 px-6 flex items-center justify-between z-10">
+                            <div>
+                                <h1 class="font-bold text-base text-slate-100 flex items-center gap-2" id="active-channel-title"># Global Headquarters</h1>
+                                <p class="text-xs text-slate-400 hidden sm:block">Public decentralized system core chat environment pipeline.</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button onclick="triggerCallWorkflow('Audio')" class="h-10 w-10 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center text-slate-300 transition border border-slate-700" title="Establish Secure Voice Feed">
+                                    <i data-lucide="phone" class="h-4 w-4"></i>
+                                </button>
+                                <button onclick="triggerCallWorkflow('Video')" class="h-10 w-10 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl flex items-center justify-center transition shadow-lg shadow-indigo-600/10" title="Initialize Encrypted Video Frame Link">
+                                    <i data-lucide="video" class="h-4 w-4"></i>
+                                </button>
+                            </div>
+                        </header>
+
+                        <div id="message-container" class="flex-1 p-6 overflow-y-auto space-y-4">
+                            </div>
+
+                        <footer class="p-4 bg-gradient-to-t from-slate-950 via-slate-950 to-transparent">
+                            <form onsubmit="handleMessageSubmit(event)" class="bg-slate-900 border border-slate-800 rounded-2xl p-2 flex items-center gap-2 focus-within:border-indigo-500/50 transition">
+                                <input type="text" id="chat-input" required autocomplete="off" placeholder="Broadcast unencrypted layer data packet to sector stream..." class="flex-1 bg-transparent border-none outline-none text-sm text-slate-100 placeholder-slate-600 px-3 py-2">
+                                <button type="submit" class="h-10 px-4 bg-indigo-600 hover:bg-indigo-700 transition text-white text-sm font-medium rounded-xl flex items-center gap-1.5 shadow-lg shadow-indigo-600/10">
+                                    <span>Send</span> <i data-lucide="send" class="h-3.5 w-3.5"></i>
+                                </button>
+                            </form>
+                        </footer>
+                    </section>
+
+                </div>
+            `;
+        }
+
+        // CONTROL ARCHITECTURE EVENT ACTIONS
+        function toggleAuthMode(toLoginMode) {
+            document.getElementById('app-root').innerHTML = renderAuthScreen(toLoginMode);
+            lucide.createIcons();
+        }
+
+        function handleAuthSubmit(e, isLoginMode) {
+            e.preventDefault();
+            const email = document.getElementById('auth-email').value;
+            const pass = document.getElementById('auth-password').value;
+
+            if (isLoginMode) {
+                const verifiedUser = usersDB.find(u => u.email === email && u.password === pass);
+                if (!verifiedUser) {
+                    alert("Authorization Fault: Invalid authentication criteria signature mapped inside database.");
+                    return;
+                }
+                currentUser = verifiedUser;
+            } else {
+                const name = document.getElementById('auth-name').value;
+                if (usersDB.some(u => u.email === email)) {
+                    alert("Identity Fault: Target email collision detected. Access identifier already exists.");
+                    return;
+                }
+                const newProfile = { name, email, password: pass };
+                usersDB.push(newProfile);
+                localStorage.setItem('nexus_users_db', JSON.stringify(usersDB));
+                currentUser = newProfile;
+            }
+
+            localStorage.setItem('nexus_current_session', JSON.stringify(currentUser));
+            initViewRouter();
+        }
+
+        function handleLogout() {
+            localStorage.removeItem('nexus_current_session');
+            currentUser = null;
+            initViewRouter();
+        }
+
+        function selectChannel(chanId) {
+            activeChannel = chanId;
+            const target = channels.find(c => c.id === chanId);
+
+            // Adjust visual selected state classes manually
+            channels.forEach(c => {
+                const btn = document.getElementById(`chan-${c.id}`);
+                if (btn) {
+                    if (c.id === chanId) {
+                        btn.className = "w-full text-left px-3 py-2 rounded-xl flex items-center justify-between text-sm bg-indigo-600/10 text-indigo-400 border border-indigo-500/10 font-semibold";
+                    } else {
+                        btn.className = "w-full text-left px-3 py-2 rounded-xl flex items-center justify-between text-sm hover:bg-slate-800 text-slate-400 transition";
+                    }
+                }
+            });
+
+            document.getElementById('active-channel-title').innerText = `# ${target.name}`;
+            renderActiveMessages();
+            renderStatusRoster();
+        }
+
+        // RENDER LIVE TEXT MESSAGE ARRAYS
+        function renderActiveMessages() {
+            const box = document.getElementById('message-container');
+            const targetMessages = messages.filter(m => m.channel === activeChannel);
+
+            box.innerHTML = targetMessages.map(m => {
+                if (m.isSystem) {
+                    return `
+                        <div class="flex items-center justify-center gap-2 py-1">
+                            <span class="h-px bg-slate-800 flex-1"></span>
+                            <p class="text-[11px] font-mono tracking-wide text-slate-500 uppercase flex items-center gap-1 bg-slate-950 px-3"><i data-lucide="terminal" class="h-3 w-3 text-indigo-500"></i> ${m.text} &bull; ${m.time}</p>
+                            <span class="h-px bg-slate-800 flex-1"></span>
+                        </div>
+                    `;
+                }
+
+                const isMe = m.sender === currentUser.name;
+                return `
+                    <div class="flex items-start gap-3 ${isMe ? 'flex-row-reverse' : ''} animate-in fade-in slide-in-from-bottom-2 duration-150">
+                        <div class="h-8 w-8 rounded-lg ${isMe ? 'bg-indigo-600' : 'bg-slate-800 border border-slate-700'} flex items-center justify-center text-xs font-bold shrink-0">
+                            ${m.sender.charAt(0).toUpperCase()}
+                        </div>
+                        <div class="max-w-[70%]">
+                            <div class="flex items-baseline gap-2 mb-1 ${isMe ? 'justify-end' : ''}">
+                                <span class="text-xs font-semibold text-slate-300">${m.sender}</span>
+                                <span class="text-[10px] text-slate-500">${m.time}</span>
+                            </div>
+                            <div class="p-3 text-sm rounded-2xl ${isMe ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-none'} break-words">
+                                ${m.text}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            box.scrollTop = box.scrollHeight; // Auto-scroll to latest incoming packet data
+            lucide.createIcons();
+        }
+
+        function handleMessageSubmit(e) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            if (!input.value.trim()) return;
+
+            const newMsg = {
+                id: Date.now(),
+                channel: activeChannel,
+                sender: currentUser.name,
+                text: input.value.trim(),
+                time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                isSystem: false
+            };
+
+            messages.push(newMsg);
+            localStorage.setItem('nexus_chat_history', JSON.stringify(messages));
+            input.value = '';
+            renderActiveMessages();
+
+            // Trigger a simulated fast-response webhook feedback cycle
+            triggerSimulatedPeerReply();
+        }
+
+        // TELEMETRY STATUS CONTROLLER
+        function renderStatusRoster() {
+            const container = document.getElementById('status-roster-zone');
+            if (!container) return;
+
+            container.innerHTML = usersStatusList.map(u => {
+                let badgeColor = 'bg-slate-600';
+                if (u.status === 'online') badgeColor = 'bg-emerald-500';
+                if (u.status === 'idle') badgeColor = 'bg-amber-500';
+
+                return `
+                    <div class="flex items-center justify-between p-2 rounded-xl bg-slate-950/20 border border-slate-800/40 hover:bg-slate-950/60 transition group">
+                        <div class="flex items-center gap-3 truncate">
+                            <div class="relative h-8 w-8 bg-slate-800 rounded-lg flex items-center justify-center font-bold text-xs border border-slate-700 text-slate-300 shrink-0">
+                                ${u.avatar}
+                                <span class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-slate-900 ${badgeColor}"></span>
+                            </div>
+                            <div class="truncate">
+                                <p class="text-xs font-semibold text-slate-300 truncate">${u.name}</p>
+                                <p class="text-[10px] text-slate-500 truncate italic">${u.bio}</p>
+                            </div>
+                        </div>
+                        <span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 opacity-0 group-hover:opacity-100 transition">Peer</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // MOCK REAL-TIME AUTOMATION SYSTEMS (WebSockets & WebRTC Simulation)
+        function setupLiveMockTelemetry() {
+            // Periodic Roster Status Fluctuations Mapped to Timer
+            setInterval(() => {
+                if (!currentUser) return;
+                const targetUser = usersStatusList[Math.floor(Math.random() * usersStatusList.length)];
+                const statusOptions = ['online', 'idle', 'offline'];
+                targetUser.status = statusOptions[Math.floor(Math.random() * statusOptions.length)];
+
+                const bios = ['Writing scripts...', 'Compiling code arrays', 'Away eating pizza', 'Debugging Matrix', 'System Overload'];
+                if (Math.random() > 0.5) {
+                    targetUser.bio = bios[Math.floor(Math.random() * bios.length)];
+                }
+                renderStatusRoster();
+            }, 7000);
+        }
+
+        function triggerSimulatedPeerReply() {
+            setTimeout(() => {
+                if (!currentUser || activeChannel !== 'global') return;
+                const replies = [
+                    "Understood. Parsing incoming packet configurations immediately.",
+                    "Is that standard operating parameter? Let me run local diagnostics real quick.",
+                    "Excellent architecture! Let's schedule an audio coordination link.",
+                    "System telemetry values appear completely stable right now."
+                ];
+
+                messages.push({
+                    id: Date.now(),
+                    channel: 'global',
+                    sender: 'Sarah Connor',
+                    text: replies[Math.floor(Math.random() * replies.length)],
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    isSystem: false
+                });
+                renderActiveMessages();
+            }, 1800);
+        }
+
+        // MEDIA INTERACTIVE STREAM PIPELINES (AUDIO/VIDEO CALLING ENGINE)
+        function triggerCallWorkflow(type) {
+            const modal = document.getElementById('call-modal');
+            const targetName = document.getElementById('call-user-name');
+            const callTypeBadge = document.getElementById('call-status-type');
+
+            targetName.innerText = `Establishing link to Workspace Peer...`;
+            callTypeBadge.innerText = `Secure Encrypted ${type} Call`;
+
+            // Reset placeholders/muters
+            document.getElementById('remote-video-placeholder').classList.remove('hidden');
+            document.getElementById('mock-remote-video').classList.add('hidden');
+            document.getElementById('mock-local-video').classList.add('hidden');
+
+            modal.classList.remove('hidden');
+
+            // Simulating internal WebRTC P2P STUN/ICE Negotiation delay
+            setTimeout(() => {
+                targetName.innerText = "Sarah Connor (Peer Connected)";
+                if (type === 'Video') {
+                    document.getElementById('remote-video-placeholder').classList.add('hidden');
+                    document.getElementById('mock-remote-video').classList.remove('hidden');
+                    document.getElementById('mock-local-video').classList.remove('hidden');
+                }
+                startCallTimer();
+            }, 2000);
+
+            lucide.createIcons();
+        }
+
+        function startCallTimer() {
+            callSeconds = 0;
+            const output = document.getElementById('call-timer');
+            callInterval = setInterval(() => {
+                callSeconds++;
+                const mins = String(Math.floor(callSeconds / 60)).padStart(2, '0');
+                const secs = String(callSeconds % 60).padStart(2, '0');
+                output.innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function endActiveCall() {
+            clearInterval(callInterval);
+            document.getElementById('call-timer').innerText = "00:00";
+            document.getElementById('call-modal').classList.add('hidden');
+        }
+
+        function toggleMute() {
+            isMuted = !isMuted;
+            const btn = document.getElementById('mute-btn');
+            btn.className = isMuted
+                ? "h-12 w-12 rounded-full bg-rose-600 text-white flex items-center justify-center transition border border-rose-500 animate-pulse"
+                : "h-12 w-12 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white flex items-center justify-center transition border border-slate-600";
+            btn.innerHTML = `<i data-lucide="${isMuted ? 'mic-off' : 'mic'}" class="h-5 w-5"></i>`;
+            lucide.createIcons();
+        }
+
+        function toggleVideoTrack() {
+            isVideoOff = !isVideoOff;
+            const btn = document.getElementById('video-btn');
+            const localVideo = document.getElementById('mock-local-video');
+
+            btn.className = isVideoOff
+                ? "h-12 w-12 rounded-full bg-rose-600 text-white flex items-center justify-center transition border border-rose-500"
+                : "h-12 w-12 rounded-full bg-slate-800/90 hover:bg-slate-700 text-white flex items-center justify-center transition border border-slate-600";
+            btn.innerHTML = `<i data-lucide="${isVideoOff ? 'video-off' : 'video'}" class="h-5 w-5"></i>`;
+
+            if (isVideoOff) {
+                localVideo.classList.add('opacity-0');
+            } else {
+                localVideo.classList.remove('opacity-0');
+            }
+            lucide.createIcons();
+        }
+    </script>
+</body>
+
+</html>
